@@ -70,10 +70,7 @@ select:disabled {
 }
 
 .top-bar {
-  align-items: center;
-  display: flex;
-  gap: 1rem;
-  justify-content: space-between;
+  display: block;
 }
 
 .top-bar h1 {
@@ -88,10 +85,39 @@ select:disabled {
 }
 
 .actions {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   justify-content: flex-end;
+  position: absolute;
+  right: 0;
+  top: 0;
+  transform: translateY(calc(-100% - 0.5rem));
+  z-index: 1;
+}
+
+.timer {
+  background: rgba(255, 250, 240, 0.92);
+  border: 1px solid #c8c0b2;
+  border-radius: 8px;
+  color: #17202a;
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 42px;
+  min-width: 92px;
+  padding: 0.55rem 0.75rem;
+}
+
+.board-column {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 100%;
+  min-width: 0;
+  position: relative;
+  width: max-content;
 }
 
 .workspace {
@@ -99,6 +125,7 @@ select:disabled {
   display: grid;
   gap: 1rem;
   grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  min-width: 0;
 }
 
 .panel {
@@ -137,8 +164,13 @@ select:disabled {
   border-radius: 8px;
   box-shadow: 0 16px 50px rgba(23, 32, 42, 0.18);
   display: block;
-  max-width: min(100%, 72vh);
   touch-action: none;
+}
+
+.board-stage {
+  max-width: 100%;
+  overflow: auto;
+  padding: 0 0 1rem;
 }
 
 .reference-panel {

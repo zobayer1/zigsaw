@@ -1,9 +1,22 @@
 import { type Dispatch, type PointerEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
+export type EdgeShape = {
+  type: -1 | 0 | 1;
+  offset: number;
+};
+
+export type EdgeProfile = {
+  top: EdgeShape;
+  right: EdgeShape;
+  bottom: EdgeShape;
+  left: EdgeShape;
+};
+
 export type PuzzlePiece = {
   id: number;
   row: number;
   col: number;
+  edges: EdgeProfile;
   x: number;
   y: number;
   correctX: number;
@@ -26,10 +39,11 @@ type PuzzleBoardProps = {
   image: HTMLImageElement | null;
   pieces: PuzzlePiece[];
   setPieces: Dispatch<SetStateAction<PuzzlePiece[]>>;
+  onDragStart: () => void;
 };
 
-const SNAP_DISTANCE = 46;
-const PIECE_RADIUS = 7;
+const SNAP_DISTANCE_RATIO = 0.5;
+const TAB_DEPTH_RATIO = 0.22;
 
 export function PuzzleBoard({
   playAreaSize,
@@ -39,6 +53,7 @@ export function PuzzleBoard({
   image,
   pieces,
   setPieces,
+  onDragStart,
 }: PuzzleBoardProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragState = useRef<DragState | null>(null);
@@ -74,22 +89,14 @@ export function PuzzleBoard({
 
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
     const pointer = getPointerPosition(event);
-    const hitPiece = [...pieces]
-      .reverse()
-      .find(
-        (piece) =>
-          !piece.locked &&
-          pointer.x >= piece.x &&
-          pointer.x <= piece.x + piece.size &&
-          pointer.y >= piece.y &&
-          pointer.y <= piece.y + piece.size,
-      );
+    const hitPiece = [...pieces].reverse().find((piece) => isPointerInsidePiece(pointer.x, pointer.y, piece));
 
     if (!hitPiece) {
       return;
     }
 
     event.currentTarget.setPointerCapture(event.pointerId);
+    onDragStart();
     setActivePieceId(hitPiece.id);
     setCursor('grabbing');
     dragState.current = {
@@ -154,7 +161,7 @@ export function PuzzleBoard({
         const targetCenterX = piece.correctX + piece.size / 2;
         const targetCenterY = piece.correctY + piece.size / 2;
         const centerDistance = Math.hypot(pieceCenterX - targetCenterX, pieceCenterY - targetCenterY);
-        const closeEnough = centerDistance <= SNAP_DISTANCE;
+        const closeEnough = centerDistance <= piece.size * SNAP_DISTANCE_RATIO;
 
         return closeEnough ? { ...piece, x: piece.correctX, y: piece.correctY, locked: true } : piece;
       }),
@@ -366,20 +373,19 @@ function drawPiece(
   image: HTMLImageElement | null,
   state: 'locked' | 'loose' | 'active',
 ) {
+  const piecePath = createPiecePath(piece);
+
   context.save();
   context.shadowColor = 'rgba(0, 0, 0, 0.68)';
   context.shadowBlur = state === 'locked' ? 0 : state === 'active' ? 24 : 16;
   context.shadowOffsetX = state === 'locked' ? 0 : 4;
   context.shadowOffsetY = state === 'locked' ? 0 : state === 'active' ? 13 : 8;
   context.fillStyle = 'rgba(15, 23, 42, 0.2)';
-  drawRoundedRect(context, piece.x, piece.y, piece.size, piece.size, PIECE_RADIUS);
-  context.fill();
+  context.fill(piecePath);
   context.restore();
 
   context.save();
-  context.beginPath();
-  drawRoundedRect(context, piece.x, piece.y, piece.size, piece.size, PIECE_RADIUS);
-  context.clip();
+  context.clip(piecePath);
 
   const imageX = piece.x - (piece.correctX - puzzleOffset);
   const imageY = piece.y - (piece.correctY - puzzleOffset);
@@ -389,39 +395,130 @@ function drawPiece(
   context.save();
   context.strokeStyle = state === 'locked' ? 'rgba(255, 255, 255, 0.64)' : '#ffffff';
   context.lineWidth = state === 'locked' ? 1 : 2;
-  drawRoundedRect(context, piece.x, piece.y, piece.size, piece.size, PIECE_RADIUS);
-  context.stroke();
+  context.stroke(piecePath);
   context.restore();
 }
 
-function drawRoundedRect(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
+function createPiecePath(piece: PuzzlePiece) {
+  const path = new Path2D();
+  const { x, y, size, edges } = piece;
+  const tabDepth = size * TAB_DEPTH_RATIO;
+
+  path.moveTo(x, y);
+  drawHorizontalEdge(path, x, y, size, edges.top, -tabDepth);
+  drawVerticalEdge(path, x + size, y, size, edges.right, tabDepth);
+  drawHorizontalEdge(path, x + size, y + size, -size, edges.bottom, tabDepth);
+  drawVerticalEdge(path, x, y + size, -size, edges.left, -tabDepth);
+  path.closePath();
+
+  return path;
+}
+
+function drawHorizontalEdge(
+  path: Path2D,
+  startX: number,
+  startY: number,
+  length: number,
+  edge: EdgeShape,
+  outwardDepth: number,
 ) {
-  context.beginPath();
-  context.moveTo(x + radius, y);
-  context.lineTo(x + width - radius, y);
-  context.quadraticCurveTo(x + width, y, x + width, y + radius);
-  context.lineTo(x + width, y + height - radius);
-  context.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-  context.lineTo(x + radius, y + height);
-  context.quadraticCurveTo(x, y + height, x, y + height - radius);
-  context.lineTo(x, y + radius);
-  context.quadraticCurveTo(x, y, x + radius, y);
-  context.closePath();
+  const direction = Math.sign(length) || 1;
+  const absLength = Math.abs(length);
+  const endX = startX + length;
+
+  if (edge.type === 0) {
+    path.lineTo(endX, startY);
+    return;
+  }
+
+  const tabDepth = outwardDepth * edge.type;
+  const neckStart = pointOnEdge(startX, direction, absLength, 0.41, edge.offset);
+  const shoulderStart = pointOnEdge(startX, direction, absLength, 0.35, edge.offset);
+  const center = pointOnEdge(startX, direction, absLength, 0.5, edge.offset);
+  const shoulderEnd = pointOnEdge(startX, direction, absLength, 0.65, edge.offset);
+  const neckEnd = pointOnEdge(startX, direction, absLength, 0.59, edge.offset);
+
+  path.lineTo(neckStart, startY);
+  path.bezierCurveTo(neckStart, startY, neckStart, startY + tabDepth * 0.54, shoulderStart, startY + tabDepth * 0.72);
+  path.bezierCurveTo(
+    shoulderStart,
+    startY + tabDepth * 1.16,
+    pointOnEdge(startX, direction, absLength, 0.375, edge.offset),
+    startY + tabDepth * 1.32,
+    center,
+    startY + tabDepth * 1.32,
+  );
+  path.bezierCurveTo(
+    pointOnEdge(startX, direction, absLength, 0.625, edge.offset),
+    startY + tabDepth * 1.32,
+    shoulderEnd,
+    startY + tabDepth * 1.16,
+    shoulderEnd,
+    startY + tabDepth * 0.72,
+  );
+  path.bezierCurveTo(shoulderEnd, startY + tabDepth * 0.72, neckEnd, startY + tabDepth * 0.54, neckEnd, startY);
+  path.lineTo(endX, startY);
+}
+
+function drawVerticalEdge(
+  path: Path2D,
+  startX: number,
+  startY: number,
+  length: number,
+  edge: EdgeShape,
+  outwardDepth: number,
+) {
+  const direction = Math.sign(length) || 1;
+  const absLength = Math.abs(length);
+  const endY = startY + length;
+
+  if (edge.type === 0) {
+    path.lineTo(startX, endY);
+    return;
+  }
+
+  const tabDepth = outwardDepth * edge.type;
+  const neckStart = pointOnEdge(startY, direction, absLength, 0.41, edge.offset);
+  const shoulderStart = pointOnEdge(startY, direction, absLength, 0.35, edge.offset);
+  const center = pointOnEdge(startY, direction, absLength, 0.5, edge.offset);
+  const shoulderEnd = pointOnEdge(startY, direction, absLength, 0.65, edge.offset);
+  const neckEnd = pointOnEdge(startY, direction, absLength, 0.59, edge.offset);
+
+  path.lineTo(startX, neckStart);
+  path.bezierCurveTo(startX, neckStart, startX + tabDepth * 0.54, neckStart, startX + tabDepth * 0.72, shoulderStart);
+  path.bezierCurveTo(
+    startX + tabDepth * 1.16,
+    shoulderStart,
+    startX + tabDepth * 1.32,
+    pointOnEdge(startY, direction, absLength, 0.375, edge.offset),
+    startX + tabDepth * 1.32,
+    center,
+  );
+  path.bezierCurveTo(
+    startX + tabDepth * 1.32,
+    pointOnEdge(startY, direction, absLength, 0.625, edge.offset),
+    startX + tabDepth * 1.16,
+    shoulderEnd,
+    startX + tabDepth * 0.72,
+    shoulderEnd,
+  );
+  path.bezierCurveTo(startX + tabDepth * 0.72, shoulderEnd, startX + tabDepth * 0.54, neckEnd, startX, neckEnd);
+  path.lineTo(startX, endY);
+}
+
+function pointOnEdge(start: number, direction: number, length: number, basePosition: number, offset: number) {
+  return start + direction * length * (basePosition + direction * offset);
 }
 
 function isPointerInsidePiece(pointerX: number, pointerY: number, piece: PuzzlePiece) {
+  const tabDepth = piece.size * TAB_DEPTH_RATIO;
+
   return (
     !piece.locked &&
-    pointerX >= piece.x &&
-    pointerX <= piece.x + piece.size &&
-    pointerY >= piece.y &&
-    pointerY <= piece.y + piece.size
+    pointerX >= piece.x - tabDepth &&
+    pointerX <= piece.x + piece.size + tabDepth &&
+    pointerY >= piece.y - tabDepth &&
+    pointerY <= piece.y + piece.size + tabDepth
   );
 }
 

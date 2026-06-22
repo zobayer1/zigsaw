@@ -2,6 +2,12 @@
 
 Browser jigsaw puzzle prototype built with React, TypeScript, Vite, and Canvas 2D.
 
+## Screenshots
+
+![Zigsaw board](docs/board.png)
+
+![Solved puzzle](docs/solved.png)
+
 ## Tech Stack
 
 - Node package manager: npm
@@ -88,7 +94,24 @@ Open a specific level:
 http://localhost:5179/?level=1
 ```
 
-Levels are 1-based and come from the sorted image manifest. The app also updates the `level` query parameter when a level is selected from the dropdown.
+Open a specific level and difficulty:
+
+```txt
+http://localhost:5179/?level=1&difficulty=hard
+```
+
+Supported difficulty values:
+
+```txt
+easy    8x8
+medium  16x16
+hard    24x24
+```
+
+The visible game board grows with difficulty so pieces do not shrink into the same fixed board size.
+
+Levels are 1-based and come from the sorted image manifest. The app updates the `level` and `difficulty` query
+parameters when those dropdowns change.
 
 ## Custom Images
 
@@ -125,9 +148,7 @@ public/puzzles/*
 
 ## Image Requirements
 
-- Use square images when possible.
-- Recommended minimum resolution: `1024x1024`.
-- Better quality target: `1600x1600` or larger.
+- Use square `1024x1024` images.
 - Non-square images work, but the app center-crops them to a square.
 - Avoid very small images; they will look soft when split into puzzle pieces.
 - Use predictable filenames to control level order:
